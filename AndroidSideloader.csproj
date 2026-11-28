@@ -251,6 +251,7 @@
     <Compile Include="Sideloader\Utilities.cs" />
     <Compile Include="Utilities\ChunkedDownloader.cs" />
     <Compile Include="Utilities\DnsHelper.cs" />
+    <Compile Include="Utilities\DesktopPlatform.cs" />
     <Compile Include="Utilities\FileSystemUtilities.cs" />
     <Compile Include="Utilities\Logger.cs" />
     <Compile Include="QuestForm.cs">

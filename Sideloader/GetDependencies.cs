@@ -17,8 +17,13 @@ namespace AndroidSideloader
         // Download required dependencies
         public static void downloadFiles()
         {
+            if (!DesktopPlatform.IsWindows && MainForm.isOffline)
+                return;
+
             // Initialize DNS helper early to detect and configure fallback if needed
             DnsHelper.Initialize();
+            if (!DesktopPlatform.IsWindows)
+                return;
 
             WebClient client = new WebClient();
             ServicePointManager.Expect100Continue = true;

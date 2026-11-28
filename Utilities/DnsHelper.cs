@@ -364,19 +364,10 @@ namespace AndroidSideloader.Utilities
                 }
             }
 
-            if (UseFallbackDns)
-            {
-                var ip = ResolveHostname(uri.Host, alwaysTryFallback: true);
-                if (ip != null)
-                {
-                    var builder = new UriBuilder(uri) { Host = ip.ToString() };
-                    var request = (HttpWebRequest)WebRequest.Create(builder.Uri);
-                    request.Host = uri.Host;
-                    return request;
-                }
-            }
-
-            return (HttpWebRequest)WebRequest.Create(url);
+            var requestWithFallback = (HttpWebRequest)WebRequest.Create(uri);
+            if (!string.IsNullOrEmpty(ProxyUrl))
+                requestWithFallback.Proxy = new WebProxy(ProxyUrl);
+            return requestWithFallback;
         }
 
         private static void StartProxy()

@@ -5,7 +5,7 @@
 [![Downloads](https://img.shields.io/github/downloads/nerdunit/androidsideloader/total.svg)](https://github.com/nerdunit/androidsideloader/releases)
 ![Issues](https://img.shields.io/github/issues/nerdunit/androidsideloader)
 
-**Rookie Sideloader** (also known as **Rookie** or **RSL**) is a free, open-source, general-purpose Android sideloading tool for Windows. It provides a user-friendly interface for installing, managing, and updating Android applications on your devices — with a particular focus on standalone VR headsets such as Meta Quest.
+**Rookie Sideloader** (also known as **Rookie** or **RSL**) is a free, open-source Android sideloading tool for Windows and Linux. It provides a desktop interface for installing, managing, and updating Android applications, with a particular focus on standalone VR headsets such as Meta Quest.
 
 Rookie is a legitimate, legal tool built around standard Android Debug Bridge (ADB) functionality. It does not modify, crack, or bypass any software protections. Intended use cases include developer testing, installing applications not available through official storefronts, personal backups, and managing your own app libraries. Users are solely responsible for ensuring that their use of this tool complies with all applicable laws and the terms of service of their devices.
 
@@ -19,20 +19,43 @@ Rookie is a legitimate, legal tool built around standard Android Debug Bridge (A
 - **Download Queue** — Queue multiple downloads with real-time progress, bandwidth limiting, and the option to resume interrupted transfers.
 - **Device Management** — Detect and switch between multiple connected Android devices, monitor connection status, and run custom ADB commands.
 - **Backup & Restore** — Create and restore save states of installed applications.
-- **YouTube Trailers** — Preview app trailers directly inside Rookie.
-- **Automatic Updates** — Rookie checks for new versions on startup and can update itself from GitHub Releases.
+- **YouTube Trailers** — Play trailers inside Rookie on Windows or open them in your browser on Linux.
+- **Update Checks** — Rookie checks GitHub for new versions at online startup. Windows can install updates in-app. Linux opens the release page.
 
 ## Download
 
 Grab the latest release from the [Releases](https://github.com/nerdunit/androidsideloader/releases) page.
 
+## Linux setup
+
+The Linux build uses [Mono WinForms](https://www.mono-project.com/docs/gui/winforms/) in an X11 or XWayland desktop session. Install Mono and libgdiplus, ADB, and the desktop utilities `xdg-open` and `gio`. Install rclone for online libraries and 7-Zip (`7zz` or `7z`) for downloads and archive operations.
+
+On Arch Linux:
+
+```sh
+sudo pacman -S mono libgdiplus android-tools android-udev rclone 7zip xdg-utils glib2
+```
+
+Install [Android SDK Build-Tools](https://developer.android.com/tools/releases/build-tools) for APK package and version detection. Put `aapt` on `PATH` or set `ANDROID_HOME` to the SDK directory. Enable USB debugging on the Android device and accept its authorization prompt.
+
+Build with the .NET 8 SDK or newer, then run the launcher from the build directory:
+
+```sh
+dotnet build Linux/AndroidSideloader.Linux.csproj -c Release
+./bin/linux/Release/rookie
+```
+
+Pass `--offline` to open a local APK and OBB library directly. For an online library, use the startup dialog to provide a public or rclone configuration. If your public mirror requires an API key, supply a key from your mirror provider through the `ROOKIE_API_KEY` environment variable when launching Rookie. You can also set `RookieApiKey` at build time. Keep any binaries built with a private key private.
+
+Rookie stores its settings, rclone configurations, logs, and default downloads under `${XDG_DATA_HOME:-$HOME/.local/share}/rookie`. Set `ROOKIE_DATA_DIR` to use a different directory. Choose a separate download folder and backup folder in Settings if desired.
+
 ## Important Notes
 
 > **Antivirus False Positives** — Some antivirus software may flag Rookie due to its use of ADB, archive extraction, and runtime downloads. Both the Sideloader and the Sideloader Launcher are fully open source — you can inspect and build the code yourself.
 
-> **Folder Placement** — Rookie must be extracted to an unprotected folder on your drive. We recommend `C:\RSL\Rookie`. **Do not** use protected or cloud-synced paths such as `C:\Users\Desktop`, `C:\Program Files`, OneDrive, or Google Drive. Rookie manages its own working directory and may clean up files within it — do not place it in a folder that contains other important files.
+> **Windows Folder Placement** — Rookie must be extracted to an unprotected folder on your drive. We recommend `C:\RSL\Rookie`. **Do not** use protected or cloud-synced paths such as `C:\Users\Desktop`, `C:\Program Files`, OneDrive, or Google Drive. Rookie manages its own working directory and may clean up files within it — do not place it in a folder that contains other important files.
 
-## Build Instructions
+## Windows Build Instructions
 
 This project is built with C# / WinForms targeting **.NET Framework 4.8**.
 

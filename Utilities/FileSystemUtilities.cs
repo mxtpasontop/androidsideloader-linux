@@ -37,6 +37,12 @@ namespace AndroidSideloader.Utilities
             if (string.IsNullOrWhiteSpace(path)) return false;
             if (!Directory.Exists(path) && !File.Exists(path)) return false;
 
+            if (!DesktopPlatform.IsWindows)
+            {
+                var result = DesktopPlatform.RunTool("gio", "trash -- " + DesktopPlatform.QuoteArgument(Path.GetFullPath(path)), timeoutMs: 10000);
+                return result.ExitCode == 0;
+            }
+
             var op = new SHFILEOPSTRUCT
             {
                 wFunc = FO_DELETE,

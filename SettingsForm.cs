@@ -19,7 +19,7 @@ namespace AndroidSideloader
             InitializeComponent();
 
             // Use same icon as the executable
-            this.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            this.Icon = Utilities.DesktopPlatform.LoadApplicationIcon();
         }
 
         private void SettingsForm_Load(object sender, EventArgs e)
@@ -113,7 +113,7 @@ namespace AndroidSideloader
             if (File.Exists($"{_settings.CurrentLogPath}"))
             {
                 string UUID = SideloaderUtilities.UUID();
-                string debugLogPath = $"{Environment.CurrentDirectory}\\{UUID}.log";
+                string debugLogPath = Path.Combine(Environment.CurrentDirectory, $"{UUID}.log");
                 System.IO.File.Copy("debuglog.txt", debugLogPath);
 
                 Clipboard.SetText(UUID);
@@ -130,9 +130,9 @@ namespace AndroidSideloader
                 File.Delete($"{_settings.CurrentLogPath}");
             }
 
-            if (File.Exists($"{Environment.CurrentDirectory}\\debuglog.txt"))
+            if (File.Exists(Path.Combine(Environment.CurrentDirectory, "debuglog.txt")))
             {
-                File.Delete($"{Environment.CurrentDirectory}\\debuglog.txt");
+                File.Delete(Path.Combine(Environment.CurrentDirectory, "debuglog.txt"));
             }
         }
 
@@ -270,9 +270,9 @@ namespace AndroidSideloader
 
         private void btnOpenDebug_Click(object sender, EventArgs e)
         {
-            if (File.Exists($"{Environment.CurrentDirectory}\\debuglog.txt"))
+            if (File.Exists(Path.Combine(Environment.CurrentDirectory, "debuglog.txt")))
             {
-                _ = Process.Start($"{Environment.CurrentDirectory}\\debuglog.txt");
+                DesktopPlatform.Open(Path.Combine(Environment.CurrentDirectory, "debuglog.txt"));
             }
         }
 

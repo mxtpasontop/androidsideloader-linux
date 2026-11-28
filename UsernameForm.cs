@@ -14,7 +14,7 @@ namespace AndroidSideloader
             InitializeComponent();
 
             // Use same icon as the executable
-            this.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            this.Icon = Utilities.DesktopPlatform.LoadApplicationIcon();
         }
 
         private string defaultText;
@@ -60,7 +60,7 @@ namespace AndroidSideloader
             foreach (string jsonFileName in userJsons)
             {
                 createUserJsonByName(username, jsonFileName);
-                _ = ADB.RunAdbCommandToString("push \"" + Environment.CurrentDirectory + $"\\{jsonFileName}\" " + " /sdcard/");
+                _ = ADB.RunAdbCommandToString($"push {Utilities.DesktopPlatform.QuoteArgument(Path.Combine(Environment.CurrentDirectory, jsonFileName))} /sdcard/");
                 File.Delete(jsonFileName);
             }
 

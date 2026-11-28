@@ -7,3 +7,4 @@ AndroidSideloader.csproj.user
 .vs/
 bin/
 packages/
+Linux/obj/

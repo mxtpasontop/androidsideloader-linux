@@ -2,7 +2,6 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
@@ -23,22 +22,51 @@ namespace AndroidSideloader.Utilities
 
         public static void ExtractFile(string sourceArchive, string destination)
         {
-            string args = $"x \"{sourceArchive}\" -y -o\"{destination}\" -bsp1";
-            DoExtract(args);
+            Extract(sourceArchive, destination, "x");
         }
 
         public static void ExtractFile(string sourceArchive, string destination, string password)
         {
-            string args = $"x \"{sourceArchive}\" -y -o\"{destination}\" -p\"{password}\" -bsp1";
+            Extract(sourceArchive, destination, "x", password);
+        }
+
+        public static void ExtractFlat(string sourceArchive, string destination)
+        {
+            Extract(sourceArchive, destination, "e");
+        }
+
+        private static void Extract(string sourceArchive, string destination, string mode, string password = null)
+        {
+            string args = $"{mode} {DesktopPlatform.QuoteArgument(Path.GetFullPath(sourceArchive))} -y -o{DesktopPlatform.QuoteArgument(Path.GetFullPath(destination))} -bsp1";
+            Logger.Log($"Extracting {sourceArchive} to {destination}");
+            if (password != null)
+                args += " " + DesktopPlatform.QuoteArgument("-p" + password);
+
             DoExtract(args);
         }
 
-        private static string extractionError = null;
-        private static bool errorMessageShown = false;
-
-        private static void DoExtract(string args)
+        public static void CreateArchive(string archive, string folder, string workingDirectory)
         {
-            if (!File.Exists(Path.Combine(Environment.CurrentDirectory, "7z.exe")) || !File.Exists(Path.Combine(Environment.CurrentDirectory, "7z.dll")))
+            string executable = GetSevenZip();
+            string contents = Path.Combine(folder, "*");
+            var result = DesktopPlatform.RunTool(executable,
+                $"a -mx1 {DesktopPlatform.QuoteArgument(Path.GetFullPath(archive))} {DesktopPlatform.QuoteArgument(contents)}",
+                workingDirectory);
+            if (result.ExitCode != 0)
+                throw new IOException($"Could not create archive: {result.Error}");
+        }
+
+        private static string GetSevenZip()
+        {
+            string executable = DesktopPlatform.SevenZipPath;
+            if (!DesktopPlatform.IsWindows)
+            {
+                if (executable == null)
+                    throw new ExtractionException("Install 7-Zip (7zz or 7z) to use archives.");
+                return executable;
+            }
+
+            if (!File.Exists(executable) || !File.Exists(Path.Combine(Environment.CurrentDirectory, "7z.dll")))
             {
                 _ = Logger.Log("Begin download 7-zip");
                 string architecture = Environment.Is64BitOperatingSystem ? "64" : "";
@@ -50,17 +78,19 @@ namespace AndroidSideloader.Utilities
                 }
                 catch (Exception ex)
                 {
-                    _ = FlexibleMessageBox.Show(Program.form, $"You are unable to access the GitHub page with the Exception: {ex.Message}\nSome files may be missing (7z)");
-                    _ = FlexibleMessageBox.Show(Program.form, "7z was unable to be downloaded\nRookie will now close");
-                    Application.Exit();
+                    throw new ExtractionException($"Could not download 7-Zip: {ex.Message}");
                 }
                 _ = Logger.Log("Complete download 7-zip");
             }
+            return executable;
+        }
 
+        private static void DoExtract(string args)
+        {
             ProcessStartInfo pro = new ProcessStartInfo
             {
                 WindowStyle = ProcessWindowStyle.Hidden,
-                FileName = "7z.exe",
+                FileName = GetSevenZip(),
                 Arguments = args,
                 CreateNoWindow = true,
                 UseShellExecute = false,
@@ -69,7 +99,7 @@ namespace AndroidSideloader.Utilities
                 RedirectStandardOutput = true
             };
 
-            _ = Logger.Log($"Extract: 7z {string.Join(" ", args.Split(' ').Where(a => !a.StartsWith("-p")))}");
+            string extractionError = null;
 
             // Throttle percent reports
             float lastReportedPercent = -1;
@@ -174,10 +204,10 @@ namespace AndroidSideloader.Utilities
                     if (e.Data != null)
                     {
                         var error = e.Data;
-                        if (error.Contains("There is not enough space on the disk") && !errorMessageShown)
+                        if (extractionError == null && Program.form != null &&
+                            (error.Contains("There is not enough space on the disk") || error.Contains("No space left on device")))
                         {
-                            errorMessageShown = true;
-                            Program.form.Invoke(new Action(() =>
+                            Program.form.BeginInvoke(new Action(() =>
                             {
                                 _ = FlexibleMessageBox.Show(Program.form, $"Not enough space to extract archive.\r\nMake sure your {Path.GetPathRoot(settings.DownloadDir)} drive has at least double the space of the game, then try again.",
                                    "NOT ENOUGH SPACE",
@@ -192,28 +222,25 @@ namespace AndroidSideloader.Utilities
                     }
                 };
 
-                x.Start();
-                x.BeginOutputReadLine();
-                x.BeginErrorReadLine();
-                x.WaitForExit();
+                try
+                {
+                    x.Start();
+                    x.StandardInput.Close();
+                    x.BeginOutputReadLine();
+                    x.BeginErrorReadLine();
+                    x.WaitForExit();
+                }
+                finally
+                {
+                    System.Threading.Interlocked.Exchange(ref extractingFlag, 0);
+                    smoothTimer?.Dispose();
+                }
 
-                // Stop smoother
-                System.Threading.Interlocked.Exchange(ref extractingFlag, 0);
-                smoothTimer?.Dispose();
-                smoothTimer = null;
+                if (x.ExitCode != 0)
+                    throw new ExtractionException(extractionError ?? $"7-Zip exited with status {x.ExitCode}.");
 
-                // Clear callbacks
                 ExtractionProgressCallback?.Invoke(100, null);
                 ExtractionStatusCallback?.Invoke("");
-
-                errorMessageShown = false;
-
-                if (!string.IsNullOrEmpty(extractionError))
-                {
-                    string errorMessage = extractionError;
-                    extractionError = null; // Reset the error message
-                    throw new ExtractionException(errorMessage);
-                }
             }
         }
     }

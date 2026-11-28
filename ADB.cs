@@ -17,7 +17,7 @@ namespace AndroidSideloader
     {
         private static readonly SettingsManager settings = SettingsManager.Instance;
         public static string adbFolderPath = Path.Combine(Environment.CurrentDirectory, "platform-tools");
-        public static string adbFilePath = Path.Combine(adbFolderPath, "adb.exe");
+        public static string adbFilePath = DesktopPlatform.AdbPath;
         public static string DeviceID = "";
         public static string package = "";
         public static bool wirelessadbON;
@@ -56,120 +56,49 @@ namespace AndroidSideloader
                 return default;
             }
 
-            // If DeviceID is set, find that specific device
-            if (!string.IsNullOrEmpty(DeviceID) && DeviceID.Length > 1)
-            {
-                var device = devices.FirstOrDefault(d => d.Serial == DeviceID || d.Serial.StartsWith(DeviceID));
-                if (device.Serial != null)
-                {
-                    _currentDevice = device;
-                    return device;
-                }
-            }
-
-            // Otherwise return the first available device
-            _currentDevice = devices.First();
+            string serial = DeviceID;
+            _currentDevice = devices.FirstOrDefault(device => device.State == DeviceState.Online &&
+                (string.IsNullOrEmpty(serial) || string.Equals(device.Serial, serial, StringComparison.Ordinal)));
             return _currentDevice;
         }
 
-        public static ProcessOutput RunAdbCommandToString(string command, bool suppressLogging = false)
+        public static ProcessOutput RunAdbCommandToString(string command, bool suppressLogging = false, string workingDirectory = null)
         {
             if (!File.Exists(adbFilePath))
-            {
-                return new ProcessOutput("", "adb.exe not found");
-            }
+                return new ProcessOutput("", "ADB executable not found");
 
-            command = command.Replace("adb", "");
+            command = command.Trim();
+            if (command.StartsWith("adb ", StringComparison.Ordinal))
+                command = command.Substring(4).TrimStart();
 
-            settings.ADBFolder = adbFolderPath;
-            settings.ADBPath = adbFilePath;
-            settings.Save();
-
-            if (DeviceID.Length > 1)
-            {
-                command = $" -s {DeviceID} {command}";
-            }
+            string verb = command.Split(' ')[0];
+            bool serverCommand = verb == "devices" || verb == "start-server" || verb == "kill-server" ||
+                verb == "connect" || verb == "disconnect" || verb == "version" || verb == "pair";
+            if (!serverCommand && !string.IsNullOrEmpty(DeviceID))
+                command = $"-s {DesktopPlatform.QuoteArgument(DeviceID)} {command}";
 
             if (!suppressLogging && !command.Contains("dumpsys") && !command.Contains("shell pm list packages") && !command.Contains("KEYCODE_WAKEUP"))
+                Logger.Log($"Running command: {command.Replace(Environment.CurrentDirectory, "CurrentDirectory")}");
+
+            int timeoutMs = verb == "connect" || verb == "disconnect" ? 5000 : -1;
+            var result = DesktopPlatform.RunTool(adbFilePath, command, workingDirectory ?? adbFolderPath, timeoutMs);
+            if (result.ExitCode == 0 && (verb == "pull" || verb == "push"))
             {
-                string logcmd = command;
-                if (logcmd.Contains(Environment.CurrentDirectory))
-                {
-                    logcmd = logcmd.Replace($"{Environment.CurrentDirectory}", $"CurrentDirectory");
-                }
-                _ = Logger.Log($"Running command: {logcmd}");
+                // ADB writes successful directory-transfer summaries to stderr.
+                result.Output += result.Error;
+                result.Error = "";
             }
+            if (result.Error.Contains("ADB_VENDOR_KEYS") && !settings.AdbDebugWarned)
+                ADBDebugWarning();
+            if (result.Error.Contains("not enough storage space"))
+                _ = FlexibleMessageBox.Show(Program.form, "There is not enough room on your device to install this package. Please clear AT LEAST 2x the amount of the app you are trying to install.");
 
-            bool isConnectCommand = command.Contains("connect");
-            int timeoutMs = isConnectCommand ? 5000 : -1; // 5 second timeout for connect commands
+            if (!suppressLogging && !result.Output.Contains("version") && !result.Output.Contains("KEYCODE_WAKEUP") &&
+                !result.Output.Contains("Filesystem") && !result.Output.Contains("package:"))
+                Logger.Log(result.Output);
 
-            using (Process adb = new Process())
-            {
-                adb.StartInfo.FileName = adbFilePath;
-                adb.StartInfo.Arguments = command;
-                adb.StartInfo.RedirectStandardError = true;
-                adb.StartInfo.RedirectStandardOutput = true;
-                adb.StartInfo.CreateNoWindow = true;
-                adb.StartInfo.UseShellExecute = false;
-                adb.StartInfo.WorkingDirectory = adbFolderPath;
-                _ = adb.Start();
-
-                string output = "";
-                string error = "";
-
-                try
-                {
-                    if (isConnectCommand)
-                    {
-                        // For connect commands, we use async reading with timeout to avoid blocking on TCP timeout
-                        var outputTask = adb.StandardOutput.ReadToEndAsync();
-                        var errorTask = adb.StandardError.ReadToEndAsync();
-
-                        bool exited = adb.WaitForExit(timeoutMs);
-
-                        if (!exited)
-                        {
-                            try { adb.Kill(); } catch { }
-                            adb.WaitForExit(1000);
-                            output = "Connection timed out";
-                            error = "cannot connect: Connection timed out";
-                            Logger.Log($"ADB connect command timed out after {timeoutMs}ms", LogLevel.WARNING);
-                        }
-                        else
-                        {
-                            // Process exited within timeout, safe to read output
-                            output = outputTask.Result;
-                            error = errorTask.Result;
-                        }
-                    }
-                    else
-                    {
-                        // For non-connect commands, read output normally
-                        output = adb.StandardOutput.ReadToEnd();
-                        error = adb.StandardError.ReadToEnd();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Logger.Log($"Error reading ADB output: {ex.Message}", LogLevel.WARNING);
-                }
-
-                if (error.Contains("ADB_VENDOR_KEYS") && !settings.AdbDebugWarned)
-                {
-                    ADBDebugWarning();
-                }
-                if (error.Contains("not enough storage space"))
-                {
-                    _ = FlexibleMessageBox.Show(Program.form, "There is not enough room on your device to install this package. Please clear AT LEAST 2x the amount of the app you are trying to install.");
-                }
-                if (!suppressLogging && !output.Contains("version") && !output.Contains("KEYCODE_WAKEUP") && !output.Contains("Filesystem") && !output.Contains("package:") && !output.Equals(null))
-                {
-                    _ = Logger.Log(output);
-                }
-
-                _ = Logger.Log(error, LogLevel.ERROR);
-                return new ProcessOutput(output, error);
-            }
+            Logger.Log(result.Error, LogLevel.ERROR);
+            return result;
         }
 
         // Executes a shell command on the device.
@@ -359,7 +288,7 @@ namespace AndroidSideloader
                             packageManager.InstallPackage(path, reinstallProgress);
 
                             statusCallback?.Invoke("Restoring save data...");
-                            _ = RunAdbCommandToString($"push \"{Environment.CurrentDirectory}\\{packagename}\" /sdcard/Android/data/");
+                            _ = RunAdbCommandToString($"push {DesktopPlatform.QuoteArgument(Path.Combine(Environment.CurrentDirectory, packagename))} /sdcard/Android/data/");
 
                             string directoryToDelete = Path.Combine(Environment.CurrentDirectory, packagename);
                             if (Directory.Exists(directoryToDelete) && directoryToDelete != Environment.CurrentDirectory)
@@ -505,126 +434,6 @@ namespace AndroidSideloader
             {
                 Logger.Log($"CopyOBBWithProgressAsync error: {ex.Message}", LogLevel.ERROR);
                 return new ProcessOutput("", $"{gameName}: OBB transfer: Failed: {ex.Message}\n");
-            }
-        }
-
-        public static ProcessOutput RunAdbCommandToStringWOADB(string result, string path)
-        {
-            string command = result;
-            string logcmd = command;
-            if (logcmd.Contains(Environment.CurrentDirectory))
-            {
-                logcmd = logcmd.Replace($"{Environment.CurrentDirectory}", $"CurrentDirectory");
-            }
-
-            _ = Logger.Log($"Running command: {logcmd}");
-
-            using (var adb = new Process())
-            {
-                adb.StartInfo.FileName = "cmd.exe";
-                adb.StartInfo.RedirectStandardError = true;
-                adb.StartInfo.RedirectStandardInput = true;
-                adb.StartInfo.RedirectStandardOutput = true;
-                adb.StartInfo.CreateNoWindow = true;
-                adb.StartInfo.UseShellExecute = false;
-                adb.StartInfo.WorkingDirectory = Path.GetDirectoryName(path);
-                _ = adb.Start();
-                adb.StandardInput.WriteLine(command);
-                adb.StandardInput.Flush();
-                adb.StandardInput.Close();
-
-                string output = "";
-                string error = "";
-
-                try
-                {
-                    output += adb.StandardOutput.ReadToEnd();
-                    error += adb.StandardError.ReadToEnd();
-                }
-                catch { }
-
-                if (command.Contains("connect"))
-                {
-                    bool graceful = adb.WaitForExit(3000);
-                    if (!graceful)
-                    {
-                        adb.Kill();
-                        adb.WaitForExit();
-                    }
-                }
-
-                if (error.Contains("ADB_VENDOR_KEYS") && !settings.AdbDebugWarned)
-                {
-                    ADBDebugWarning();
-                }
-
-                _ = Logger.Log(output);
-                _ = Logger.Log(error, LogLevel.ERROR);
-                return new ProcessOutput(output, error);
-            }
-        }
-
-        public static ProcessOutput RunCommandToString(string result, string path = "")
-        {
-            string command = result;
-            string logcmd = command;
-            if (logcmd.Contains(Environment.CurrentDirectory))
-            {
-                logcmd = logcmd.Replace($"{Environment.CurrentDirectory}", $"CurrentDirectory");
-            }
-
-            Logger.Log($"Running command: {logcmd}");
-
-            try
-            {
-                using (var proc = new Process())
-                {
-                    proc.StartInfo.FileName = $@"{Path.GetPathRoot(Environment.SystemDirectory)}\Windows\System32\cmd.exe";
-                    proc.StartInfo.Arguments = command;
-                    proc.StartInfo.RedirectStandardError = true;
-                    proc.StartInfo.RedirectStandardInput = true;
-                    proc.StartInfo.RedirectStandardOutput = true;
-                    proc.StartInfo.CreateNoWindow = true;
-                    proc.StartInfo.UseShellExecute = false;
-                    proc.StartInfo.WorkingDirectory = Path.GetDirectoryName(path);
-
-                    proc.Start();
-                    proc.StandardInput.WriteLine(command);
-                    proc.StandardInput.Flush();
-                    proc.StandardInput.Close();
-
-                    string output = proc.StandardOutput.ReadToEnd();
-                    string error = proc.StandardError.ReadToEnd();
-
-                    if (command.Contains("connect"))
-                    {
-                        bool graceful = proc.WaitForExit(3000);
-                        if (!graceful)
-                        {
-                            proc.Kill();
-                            proc.WaitForExit();
-                        }
-                    }
-                    else
-                    {
-                        proc.WaitForExit();
-                    }
-
-                    if (error.Contains("ADB_VENDOR_KEYS") && !settings.AdbDebugWarned)
-                    {
-                        ADBDebugWarning();
-                    }
-
-                    Logger.Log(output);
-                    Logger.Log(error, LogLevel.ERROR);
-
-                    return new ProcessOutput(output, error);
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.Log($"Error in RunCommandToString: {ex.Message}", LogLevel.ERROR);
-                return new ProcessOutput("", $"Exception occurred: {ex.Message}");
             }
         }
 

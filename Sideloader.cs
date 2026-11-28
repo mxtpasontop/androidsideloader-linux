@@ -1,10 +1,11 @@
 ﻿using AndroidSideloader.Utilities;
 using JR.Utils.GUI.Forms;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Management;
+using System.Linq;
 using System.Net;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -18,13 +19,23 @@ namespace AndroidSideloader
         public static string TempFolder = Path.Combine(Environment.CurrentDirectory, "temp");
         public static string CrashLogPath = "crashlog.txt";
 
+        public static bool IsApkFile(string path)
+        {
+            return string.Equals(Path.GetExtension(path), ".apk", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static IEnumerable<string> EnumerateApks(string directory)
+        {
+            return Directory.EnumerateFiles(directory).Where(IsApkFile);
+        }
+
         //push user.json to device (required for some devices like oculus quest)
         public static void PushUserJsons()
         {
             foreach (string userJson in UsernameForm.userJsons)
             {
                 UsernameForm.createUserJsonByName(Utilities.GeneralUtilities.randomString(16), userJson);
-                _ = ADB.RunAdbCommandToString("push \"" + Environment.CurrentDirectory + $"\\{userJson}\" " + " /sdcard/");
+                _ = ADB.RunAdbCommandToString($"push {DesktopPlatform.QuoteArgument(Path.Combine(Environment.CurrentDirectory, userJson))} /sdcard/");
                 File.Delete(userJson);
             }
         }
@@ -58,18 +69,17 @@ namespace AndroidSideloader
             }
             foreach (string cmd in commands)
             {
-                if (cmd.StartsWith("adb"))
+                var match = Regex.Match(cmd, @"^\s*adb(?:\.exe)?\s+(.+)$", RegexOptions.IgnoreCase);
+                if (match.Success)
                 {
-                    string replacement = "";
-                    string pattern = "adb";
-                    replacement = ADB.DeviceID.Length > 1
-                        ? $"{settings.ADBPath} -s {ADB.DeviceID}"
-                        : $"{settings.ADBPath}";
-                    Regex rgx = new Regex(pattern);
-                    string result = rgx.Replace(cmd, replacement);
-                    Program.form.changeTitle($"Running {result}");
-                    _ = Logger.Log($"Logging command: {result} from file: {path}");
-                    output += ADB.RunAdbCommandToStringWOADB(result, path);
+                    string command = match.Groups[1].Value;
+                    if (!DesktopPlatform.IsWindows &&
+                        Regex.IsMatch(command, @"^(push|pull|install|install-multiple|sideload)\s"))
+                    {
+                        command = command.Replace('\\', '/');
+                    }
+                    Program.form.changeTitle($"Running adb {command}");
+                    output += ADB.RunAdbCommandToString(command, workingDirectory: currfolder);
                     if (output.Error.Contains("mkdir"))
                     {
                         output.Error = "";
@@ -96,7 +106,7 @@ namespace AndroidSideloader
             {
                 foreach (string f in Directory.GetFiles(FolderPath))
                 {
-                    if (Path.GetExtension(f) == ".apk")
+                    if (IsApkFile(f))
                     {
                         string gameName = Path.GetFileNameWithoutExtension(f);
                         statusCallback?.Invoke(gameName);
@@ -154,7 +164,7 @@ namespace AndroidSideloader
             {
                 _ = Directory.CreateDirectory(MainForm.backupFolder);
             }
-            Program.form.changeTitle($"Attempting to backup any savedata to {MainForm.backupFolder}\\Rookie Backups...");
+            Program.form.changeTitle($"Attempting to backup any savedata to {MainForm.backupFolder}...");
             _ = new ProcessOutput("", "");
             string date_str = DateTime.Today.ToString("yyyy.MM.dd");
             string CurrBackups = Path.Combine(MainForm.backupFolder, date_str);
@@ -185,38 +195,41 @@ namespace AndroidSideloader
         //Extracts apk from device, saves it by package name to sideloader folder
         public static ProcessOutput getApk(string GameName)
         {
-            _ = new ProcessOutput("", "");
-
             string packageName = Sideloader.gameNameToPackageName(GameName);
-
             ProcessOutput output = ADB.RunAdbCommandToString("shell pm path " + packageName);
+            string[] paths = output.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            string path = Array.Find(paths, line => line.StartsWith("package:", StringComparison.Ordinal) && line.EndsWith("/base.apk", StringComparison.Ordinal))
+                ?? Array.Find(paths, line => line.StartsWith("package:", StringComparison.Ordinal));
+            if (path == null)
+                return new ProcessOutput(output.Output, $"Could not locate the APK for {packageName}. {output.Error}");
 
-            string apkPath = output.Output; //Get apk
-
-            apkPath = apkPath.Remove(apkPath.Length - 1);
-            apkPath = apkPath.Remove(0, 8); //remove package:
-            apkPath = apkPath.Remove(apkPath.Length - 1);
-            if (File.Exists($"{settings.ADBFolder}\\base.apk"))
+            string folder = Path.Combine(settings.MainDir, packageName);
+            Directory.CreateDirectory(folder);
+            string target = Path.Combine(folder, $"{packageName}.apk");
+            string temporary = target + $".{Guid.NewGuid():N}.partial";
+            try
             {
-                File.Delete($"{settings.ADBFolder}\\base.apk");
-            }
+                var pull = ADB.RunAdbCommandToString($"pull {DesktopPlatform.QuoteArgument(path.Substring(8))} {DesktopPlatform.QuoteArgument(temporary)}");
+                output += pull;
+                if (pull.ExitCode != 0 || !File.Exists(temporary))
+                    return new ProcessOutput(output.Output, $"Could not export the APK for {packageName}. {pull.Error}");
 
-            if (File.Exists($"{settings.MainDir}\\{packageName}\\{packageName}.apk"))
+                if (File.Exists(target))
+                    File.Replace(temporary, target, null);
+                else
+                    File.Move(temporary, target);
+                return output;
+            }
+            finally
             {
-                File.Delete($"{settings.MainDir}\\{packageName}\\{packageName}.apk");
+                File.Delete(temporary);
             }
+        }
 
-            output += ADB.RunAdbCommandToString("pull " + apkPath); //pull apk
-
-            if (Directory.Exists($"{settings.MainDir}\\{packageName}"))
-            {
-                FileSystemUtilities.TryDeleteDirectory($"{settings.MainDir}\\{packageName}");
-            }
-
-            _ = Directory.CreateDirectory($"{settings.MainDir}\\{packageName}");
-
-            File.Move($"{settings.ADBFolder}\\base.apk", $"{settings.MainDir}\\{packageName}\\{packageName}.apk");
-            return output;
+        public static string ReadApkBadging(string apkPath)
+        {
+            string arguments = "dump badging " + DesktopPlatform.QuoteArgument(apkPath);
+            return DesktopPlatform.RunTool(DesktopPlatform.AaptPath, arguments, timeoutMs: 10000).Output;
         }
 
         public static string gameNameToPackageName(string gameName)

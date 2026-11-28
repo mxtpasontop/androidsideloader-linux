@@ -81,6 +81,12 @@ namespace AndroidSideloader
         {
             try
             {
+                if (!Utilities.DesktopPlatform.IsWindows)
+                {
+                    Utilities.DesktopPlatform.Open($"https://github.com/{MainForm.repo}/releases/tag/v{currentVersion}");
+                    return;
+                }
+
                 ADB.RunAdbCommandToString("kill-server");
 
                 using (WebClient fileClient = new WebClient())

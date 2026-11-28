@@ -62,10 +62,9 @@ namespace AndroidSideloader.Utilities
             string baseOrigin = uri.GetLeftPart(UriPartial.Authority);
             string remotePath = uri.AbsolutePath.TrimStart('/');
 
-            string extraArgs = MainForm.PublicMirrorExtraArgs ?? "";
-            string rcloneArgs = $"serve http \":http:/{remotePath}\" --http-url {baseOrigin} --addr 127.0.0.1:0 --read-only {extraArgs}";
+            string rcloneArgs = $"serve http {DesktopPlatform.QuoteArgument(":http:/" + remotePath)} --http-url {DesktopPlatform.QuoteArgument(baseOrigin)} --addr 127.0.0.1:0 --read-only {RCLONE.PublicMirrorRateLimit}";
 
-            _baseUrl = StartRcloneProxy(rcloneArgs, null);
+            _baseUrl = StartRcloneProxy(rcloneArgs, null, publicMirror: true);
 
             _httpClient = new HttpClient();
             _httpClient.Timeout = TimeSpan.FromMinutes(30);
@@ -80,9 +79,9 @@ namespace AndroidSideloader.Utilities
             _destinationDir = destinationDir;
             _settings = SettingsManager.Instance;
 
-            string configArg = !string.IsNullOrEmpty(configPath) ? $"--config \"{configPath}\"" : "";
+            string configArg = !string.IsNullOrEmpty(configPath) ? $"--config {DesktopPlatform.QuoteArgument(configPath)}" : "";
             string pwArg = !string.IsNullOrEmpty(password) ? "--ask-password=false" : "";
-            string rcloneArgs = $"serve http \"{remotePath}\" --addr 127.0.0.1:0 --read-only {configArg} {pwArg}";
+            string rcloneArgs = $"serve http {DesktopPlatform.QuoteArgument(remotePath)} --addr 127.0.0.1:0 --read-only {configArg} {pwArg}";
 
             _baseUrl = StartRcloneProxy(rcloneArgs, password);
 
@@ -95,11 +94,11 @@ namespace AndroidSideloader.Utilities
         /// Returns the local base URL (e.g. <c>http://127.0.0.1:12345</c>).
         /// rclone handles TLS and proxy.
         /// </summary>
-        private string StartRcloneProxy(string rcloneArgs, string rclonePassword)
+        private string StartRcloneProxy(string rcloneArgs, string rclonePassword, bool publicMirror = false)
         {
-            string rclonePath = Path.Combine(Environment.CurrentDirectory, "rclone", "rclone.exe");
+            string rclonePath = DesktopPlatform.RclonePath;
             if (!File.Exists(rclonePath))
-                throw new FileNotFoundException("rclone.exe not found at: " + rclonePath);
+                throw new FileNotFoundException("rclone executable not found.", rclonePath);
 
             var psi = new ProcessStartInfo
             {
@@ -116,28 +115,9 @@ namespace AndroidSideloader.Utilities
                 psi.EnvironmentVariables["RCLONE_CONFIG_PASS"] = rclonePassword;
             }
 
-            // Mirror rclone proxy setup from RCLONE.setRcloneProxy
-            if (_settings.useProxy &&
-                !string.IsNullOrEmpty(_settings.ProxyAddress) &&
-                !string.IsNullOrEmpty(_settings.ProxyPort))
-            {
-                string proxyUrl = $"http://{_settings.ProxyAddress}:{_settings.ProxyPort}";
-                psi.EnvironmentVariables["HTTP_PROXY"] = proxyUrl;
-                psi.EnvironmentVariables["HTTPS_PROXY"] = proxyUrl;
-                psi.EnvironmentVariables["http_proxy"] = proxyUrl;
-                psi.EnvironmentVariables["https_proxy"] = proxyUrl;
-            }
-            else
-            {
-                string dnsProxy = DnsHelper.ProxyUrl;
-                if (!string.IsNullOrEmpty(dnsProxy))
-                {
-                    psi.EnvironmentVariables["HTTP_PROXY"] = dnsProxy;
-                    psi.EnvironmentVariables["HTTPS_PROXY"] = dnsProxy;
-                    psi.EnvironmentVariables["http_proxy"] = dnsProxy;
-                    psi.EnvironmentVariables["https_proxy"] = dnsProxy;
-                }
-            }
+            RCLONE.SetRcloneProxy(psi);
+            if (publicMirror)
+                RCLONE.SetPublicMirrorAuthentication(psi);
 
             string localUrl = null;
             var portFound = new ManualResetEventSlim(false);
@@ -155,7 +135,7 @@ namespace AndroidSideloader.Utilities
                 }
             };
 
-            _rcloneProxyProcess.Start();
+            RCLONE.StartProcess(_rcloneProxyProcess);
             _rcloneProxyProcess.BeginErrorReadLine();
 
             if (!portFound.Wait(TimeSpan.FromSeconds(15)))
@@ -183,8 +163,12 @@ namespace AndroidSideloader.Utilities
             }
             finally
             {
-                _rcloneProxyProcess?.Dispose();
-                _rcloneProxyProcess = null;
+                if (_rcloneProxyProcess != null)
+                {
+                    RCLONE.UntrackProcess(_rcloneProxyProcess);
+                    _rcloneProxyProcess.Dispose();
+                    _rcloneProxyProcess = null;
+                }
             }
         }
 
@@ -195,59 +179,47 @@ namespace AndroidSideloader.Utilities
         public async Task<List<RemoteFileInfo>> ListRemoteFilesAsync(CancellationToken ct)
         {
             var files = new List<RemoteFileInfo>();
-            string listUrl = _baseUrl + "/";
+            var directories = new Queue<(Uri Url, string LocalPath)>();
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            directories.Enqueue((new Uri(_baseUrl + "/"), ""));
 
-            string html = await _httpClient.GetStringAsync(listUrl).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-
-            // Build the base URI for resolving absolute hrefs
-            var baseUri = new Uri(listUrl);
-
-            var matches = HrefRegex.Matches(html);
-            foreach (Match m in matches)
+            while (directories.Count > 0)
             {
-                string href = m.Groups[1].Value;
+                var directory = directories.Dequeue();
+                ct.ThrowIfCancellationRequested();
 
-                // Skip parent directory links, query strings, directory entries,
-                // fragment-only anchors (rclone serve HTML icons like #file, #zip-folder),
-                // and bare ".." entries.
-                if (href == "../" || href == ".." ||
-                    href.StartsWith("?") || href.StartsWith("#") ||
-                    href.EndsWith("/"))
-                    continue;
-
-                string fileName;
-                string fileUrl;
-
-                if (href.StartsWith("http://") || href.StartsWith("https://"))
+                string html;
+                using (var listing = await _httpClient.GetAsync(directory.Url, ct).ConfigureAwait(false))
                 {
-                    // Fully qualified URL
-                    fileUrl = href;
-                    fileName = Uri.UnescapeDataString(href.Substring(href.LastIndexOf('/') + 1));
-                }
-                else if (href.StartsWith("/"))
-                {
-                    // Absolute path — resolve against the server origin
-                    var resolved = new Uri(baseUri, href);
-                    fileUrl = resolved.AbsoluteUri;
-                    fileName = Uri.UnescapeDataString(resolved.Segments[resolved.Segments.Length - 1]);
-                }
-                else
-                {
-                    // Relative path (most common)
-                    fileName = Uri.UnescapeDataString(href);
-                    fileUrl = _baseUrl + "/" + href;
+                    listing.EnsureSuccessStatusCode();
+                    html = await listing.Content.ReadAsStringAsync().ConfigureAwait(false);
                 }
 
-                if (string.IsNullOrEmpty(fileName) || fileName == "/")
-                    continue;
-
-                files.Add(new RemoteFileInfo
+                foreach (Match match in HrefRegex.Matches(html))
                 {
-                    Name = fileName,
-                    Url = fileUrl,
-                    Size = 0
-                });
+                    string href = WebUtility.HtmlDecode(match.Groups[1].Value);
+                    if (!Uri.TryCreate(directory.Url, href, out var child) ||
+                        child.GetLeftPart(UriPartial.Authority) != directory.Url.GetLeftPart(UriPartial.Authority) ||
+                        !string.IsNullOrEmpty(child.Query) || !string.IsNullOrEmpty(child.Fragment) ||
+                        !child.AbsolutePath.StartsWith(directory.Url.AbsolutePath, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var name = Uri.UnescapeDataString(child.AbsolutePath.Substring(directory.Url.AbsolutePath.Length).TrimEnd('/'));
+                    if (name.Length == 0 || name == "." || name == ".." ||
+                        name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.Contains("\\") ||
+                        !visited.Add(child.AbsoluteUri))
+                    {
+                        continue;
+                    }
+
+                    string localPath = Path.Combine(directory.LocalPath, name);
+                    if (child.AbsolutePath.EndsWith("/", StringComparison.Ordinal))
+                        directories.Enqueue((child, localPath));
+                    else
+                        files.Add(new RemoteFileInfo { Name = localPath, Url = child.AbsoluteUri });
+                }
             }
 
             // Resolve sizes via HEAD requests
@@ -259,11 +231,15 @@ namespace AndroidSideloader.Utilities
                     using (var request = new HttpRequestMessage(HttpMethod.Head, file.Url))
                     using (var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false))
                     {
-                        if (response.Content.Headers.ContentLength.HasValue)
+                        if (response.IsSuccessStatusCode && response.Content.Headers.ContentLength.HasValue)
                         {
                             file.Size = response.Content.Headers.ContentLength.Value;
                         }
                     }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {
@@ -526,6 +502,7 @@ namespace AndroidSideloader.Utilities
                     ? _settings.BandwidthLimit * 1024.0 * 1024.0 // MB/s to bytes/s
                     : 0;
 
+                Directory.CreateDirectory(Path.GetDirectoryName(destPath));
                 using (var contentStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                 using (var fileStream = new FileStream(destPath, fileMode, FileAccess.Write, FileShare.None, BufferSize, true))
                 {

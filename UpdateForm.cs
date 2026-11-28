@@ -22,7 +22,9 @@ namespace AndroidSideloader
             InitializeComponent();
 
             // Use same icon as the executable
-            this.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            this.Icon = Utilities.DesktopPlatform.LoadApplicationIcon();
+            if (!Utilities.DesktopPlatform.IsWindows)
+                YesUpdate.Text = "View release";
 
             ApplyModernTheme();
             CenterToScreen();

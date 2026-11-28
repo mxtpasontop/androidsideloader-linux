@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+app_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+runtime_dir="$app_dir/runtime"
+if [ -x "$runtime_dir/bin/mono" ]; then
+    export PATH="$runtime_dir/bin:$PATH"
+    export MONO_CFG_DIR="$runtime_dir/etc"
+    export LD_LIBRARY_PATH="$runtime_dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+
+if ! command -v mono >/dev/null 2>&1; then
+    echo "Rookie requires Mono. See the Linux setup section of the README." >&2
+    exit 1
+fi
+if [ -z "${DISPLAY:-}" ]; then
+    echo "Rookie requires an X11 or XWayland desktop session." >&2
+    exit 1
+fi
+
+exec mono "$app_dir/AndroidSideloader.exe" "$@"

@@ -61,7 +61,7 @@ namespace AndroidSideloader
             InitializeComponent();
 
             // Use same icon as the executable
-            try { this.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+            try { this.Icon = Utilities.DesktopPlatform.LoadApplicationIcon(); }
             catch { }
 
             ApplyModernTheme();
@@ -228,8 +228,15 @@ namespace AndroidSideloader
         {
             if (e.Button == MouseButtons.Left)
             {
-                ReleaseCapture();
-                SendMessage(this.Handle, WM_NCLBUTTONDOWN, (IntPtr)HT_CAPTION, IntPtr.Zero);
+                if (DesktopPlatform.IsWindows)
+                {
+                    ReleaseCapture();
+                    SendMessage(this.Handle, WM_NCLBUTTONDOWN, (IntPtr)HT_CAPTION, IntPtr.Zero);
+                }
+                else
+                {
+                    DesktopPlatform.MoveWindow(this, (Control)sender);
+                }
             }
         }
 
@@ -576,12 +583,6 @@ namespace AndroidSideloader
                     url = "https://" + url;
                 }
 
-                System.Net.ServicePointManager.SecurityProtocol =
-                    System.Net.SecurityProtocolType.Tls |
-                    System.Net.SecurityProtocolType.Tls11 |
-                    System.Net.SecurityProtocolType.Tls12 |
-                    System.Net.SecurityProtocolType.Ssl3;
-
                 var request = DnsHelper.CreateWebRequest(url);
                 request.Timeout = 15000;
                 using (var response = request.GetResponse())
@@ -599,7 +600,7 @@ namespace AndroidSideloader
                 Logger.Log($"URL fetch failed: {wex.Message}", LogLevel.ERROR);
                 if (wex.Response is System.Net.HttpWebResponse httpResp)
                     return Tuple.Create((string)null, $"Server returned {(int)httpResp.StatusCode} {httpResp.StatusDescription}");
-                return Tuple.Create((string)null, "Could not reach the server. Check URL and your connection");
+                return Tuple.Create((string)null, DescribeWebError(wex));
             }
             catch (Exception ex)
             {
@@ -818,12 +819,6 @@ namespace AndroidSideloader
         {
             try
             {
-                System.Net.ServicePointManager.SecurityProtocol =
-                    System.Net.SecurityProtocolType.Tls |
-                    System.Net.SecurityProtocolType.Tls11 |
-                    System.Net.SecurityProtocolType.Tls12 |
-                    System.Net.SecurityProtocolType.Ssl3;
-
                 var request = DnsHelper.CreateWebRequest(url);
                 request.Method = "HEAD";
                 request.Timeout = 5000;
@@ -837,19 +832,36 @@ namespace AndroidSideloader
             {
                 // A valid HTTP error response (e.g. 403, 404) still means the
                 // server is reachable, so the config host is valid.
-                if (wex.Response is System.Net.HttpWebResponse)
+                if (wex.Response is System.Net.HttpWebResponse response)
                 {
-                    Logger.Log("Config server returned an HTTP error, but is reachable");
+                    using (response)
+                        Logger.Log($"Config server responded with HTTP {(int)response.StatusCode}");
                     return null;
                 }
 
                 Logger.Log($"Config server unreachable: {wex.Message}", LogLevel.WARNING);
-                return "server is unreachable";
+                return DescribeWebError(wex);
             }
             catch (Exception ex)
             {
                 Logger.Log($"Config server connectivity test failed: {ex.Message}", LogLevel.WARNING);
                 return "server could not be reached";
+            }
+        }
+
+        private static string DescribeWebError(System.Net.WebException error)
+        {
+            switch (error.Status)
+            {
+                case System.Net.WebExceptionStatus.TrustFailure:
+                case System.Net.WebExceptionStatus.SecureChannelFailure:
+                    return "HTTPS verification failed. Check the server certificate";
+                case System.Net.WebExceptionStatus.NameResolutionFailure:
+                    return "Could not resolve the server hostname";
+                case System.Net.WebExceptionStatus.Timeout:
+                    return "The server request timed out";
+                default:
+                    return "Could not reach the server. Check the URL and connection";
             }
         }
 

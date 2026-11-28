@@ -1,4 +1,5 @@
-﻿using System;
+using AndroidSideloader.Utilities;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -41,7 +42,7 @@ namespace AndroidSideloader
             InitializeComponent();
 
             // Use same icon as the executable
-            this.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            this.Icon = Utilities.DesktopPlatform.LoadApplicationIcon();
 
             ApplyModernTheme();
             CenterToScreen();
@@ -89,8 +90,15 @@ namespace AndroidSideloader
         {
             if (e.Button == MouseButtons.Left)
             {
-                ReleaseCapture();
-                SendMessage(this.Handle, WM_NCLBUTTONDOWN, (IntPtr)HT_CAPTION, IntPtr.Zero);
+                if (DesktopPlatform.IsWindows)
+                {
+                    ReleaseCapture();
+                    SendMessage(this.Handle, WM_NCLBUTTONDOWN, (IntPtr)HT_CAPTION, IntPtr.Zero);
+                }
+                else
+                {
+                    DesktopPlatform.MoveWindow(this, (Control)sender);
+                }
             }
         }
 

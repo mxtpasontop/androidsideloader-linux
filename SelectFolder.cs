@@ -33,7 +33,7 @@ namespace AndroidSideloader
         /// <returns>true if the user clicks OK</returns>
         public bool Show(IntPtr hWndOwner)
         {
-            ShowDialogResult result = Environment.OSVersion.Version.Major >= 6
+            ShowDialogResult result = Utilities.DesktopPlatform.IsWindows && Environment.OSVersion.Version.Major >= 6
                 ? VistaDialog.Show(hWndOwner, InitialDirectory, Title)
                 : ShowXpDialog(hWndOwner, InitialDirectory, Title);
             FileName = result.FileName;

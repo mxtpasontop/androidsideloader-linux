@@ -136,7 +136,11 @@ namespace AndroidSideloader
             this.btnInstalled = new AndroidSideloader.RoundButton();
             this.btnUpdateAvailable = new AndroidSideloader.RoundButton();
             this.btnNewerThanList = new AndroidSideloader.RoundButton();
+#if LINUX
+            this.webView21 = new System.Windows.Forms.Button();
+#else
             this.webView21 = new Microsoft.Web.WebView2.WinForms.WebView2();
+#endif
             this.favoriteGame = new System.Windows.Forms.ContextMenuStrip(this.components);
             this.favoriteButton = new System.Windows.Forms.ToolStripMenuItem();
             this.openFolderButton = new System.Windows.Forms.ToolStripMenuItem();
@@ -162,7 +166,9 @@ namespace AndroidSideloader
             this.tableLayoutPanel1.SuspendLayout();
             this.searchPanel.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.searchIconPictureBox)).BeginInit();
+#if !LINUX
             ((System.ComponentModel.ISupportInitialize)(this.webView21)).BeginInit();
+#endif
             this.favoriteGame.SuspendLayout();
             this.SuspendLayout();
             // 
@@ -1569,16 +1575,32 @@ namespace AndroidSideloader
             // 
             // webView21
             // 
+#if !LINUX
             this.webView21.AllowExternalDrop = true;
+#endif
             this.webView21.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
             this.webView21.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(24)))), ((int)(((byte)(26)))), ((int)(((byte)(30)))));
+#if !LINUX
             this.webView21.CreationProperties = null;
+#endif
+#if !LINUX
             this.webView21.DefaultBackgroundColor = System.Drawing.Color.FromArgb(((int)(((byte)(24)))), ((int)(((byte)(26)))), ((int)(((byte)(30)))));
+#endif
             this.webView21.Location = new System.Drawing.Point(259, 496);
             this.webView21.Name = "webView21";
             this.webView21.Size = new System.Drawing.Size(384, 216);
             this.webView21.TabIndex = 98;
+#if LINUX
+            this.webView21.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.webView21.FlatAppearance.BorderSize = 0;
+            this.webView21.ForeColor = System.Drawing.Color.White;
+            this.webView21.Text = "Open trailer in browser";
+            this.webView21.Visible = false;
+            this.webView21.Click += this.OpenTrailer;
+#endif
+#if !LINUX
             this.webView21.ZoomFactor = 1D;
+#endif
             // 
             // favoriteGame
             // 
@@ -1642,12 +1664,20 @@ namespace AndroidSideloader
             // MainForm
             // 
             this.AllowDrop = true;
+#if LINUX
+            this.AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
+            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
+#else
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+#endif
             this.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(32)))), ((int)(((byte)(35)))), ((int)(((byte)(45)))));
             this.BackgroundImageLayout = System.Windows.Forms.ImageLayout.None;
             this.ClientSize = new System.Drawing.Size(1254, 721);
             this.Controls.Add(this.ULLabel);
+            this.Controls.Add(this.devicesComboBox);
+            this.Controls.Add(this.m_combo);
+            this.Controls.Add(this.remotesList);
             this.Controls.Add(this.tableLayoutPanel1);
             this.Controls.Add(this.progressDLbtnContainer);
             this.Controls.Add(this.lblNotes);
@@ -1692,7 +1722,9 @@ namespace AndroidSideloader
             this.searchPanel.ResumeLayout(false);
             this.searchPanel.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.searchIconPictureBox)).EndInit();
+#if !LINUX
             ((System.ComponentModel.ISupportInitialize)(this.webView21)).EndInit();
+#endif
             this.favoriteGame.ResumeLayout(false);
             this.ResumeLayout(false);
             this.PerformLayout();
@@ -1746,7 +1778,11 @@ namespace AndroidSideloader
         private ToolTip etaLabel_Tooltip;
         private ToolTip btnViewToggle_Tooltip;
         private Panel progressDLbtnContainer;
+#if LINUX
+        private System.Windows.Forms.Button webView21;
+#else
         private Microsoft.Web.WebView2.WinForms.WebView2 webView21;
+#endif
         private Button devicesbutton;
         private Button deviceDrop;
         private Panel deviceDropContainer;

@@ -59,12 +59,26 @@ namespace AndroidSideloader
             _ = RCLONE.runRcloneCommand_DownloadConfig($"sync \"{remote}:{RcloneGamesFolder}/.meta/notes\" \"{NotesFolder}\"");
         }
 
-        public static void UpdateMetadataFromPublic()
+        public static string UpdateMetadataFromPublic()
         {
-            _ = Logger.Log($"Downloading Metadata");
-            string rclonecommand =
-                $"sync \":http:/meta.7z\" \"{Environment.CurrentDirectory}\"";
-            _ = RCLONE.runRcloneCommand_PublicConfig(rclonecommand);
+            var result = RCLONE.DownloadPublicMetadata(Path.Combine(Environment.CurrentDirectory, "meta.7z"));
+            if (result.ExitCode == 0)
+                return null;
+
+            if (result.Error.Contains("401 Unauthorized"))
+            {
+                return string.IsNullOrEmpty(MainForm.PublicMirrorApiKey)
+                    ? "The mirror requires authentication (HTTP 401). Set ROOKIE_API_KEY."
+                    : "Mirror authentication failed (HTTP 401). Check your credentials.";
+            }
+            if (result.Error.Contains("403 Forbidden"))
+                return "The mirror blocked the request (HTTP 403).";
+            if (result.Error.Contains("429 Too Many Requests"))
+                return "The mirror is rate-limiting requests (HTTP 429).";
+            if (result.Error.Contains("404 Not Found"))
+                return "The mirror could not find meta.7z (HTTP 404).";
+
+            return "Mirror metadata download failed. See the debug log.";
         }
 
         public static void ProcessMetadataFromPublic()
@@ -310,29 +324,15 @@ namespace AndroidSideloader
             {
                 try
                 {
-                    var psi = new ProcessStartInfo
-                    {
-                        FileName = aaptExe,
-                        Arguments = $"dump badging \"{info.ApkFile}\"",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true
-                    };
+                    var result = DesktopPlatform.RunTool(aaptExe,
+                        "dump badging " + DesktopPlatform.QuoteArgument(info.ApkFile), timeoutMs: 10000);
+                    var nameMatch = Regex.Match(result.Output, @"package:\s+name='([^']+)'");
+                    if (nameMatch.Success)
+                        packageName = nameMatch.Groups[1].Value;
 
-                    using (var proc = Process.Start(psi))
-                    {
-                        string aaptOutput = proc.StandardOutput.ReadToEnd();
-                        proc.WaitForExit(10000);
-
-                        var nameMatch = Regex.Match(aaptOutput, @"package:\s+name='([^']+)'");
-                        if (nameMatch.Success)
-                            packageName = nameMatch.Groups[1].Value;
-
-                        var vcMatch = Regex.Match(aaptOutput, @"versionCode='(\d+)'");
-                        if (vcMatch.Success)
-                            versionCode = vcMatch.Groups[1].Value;
-                    }
+                    var vcMatch = Regex.Match(result.Output, @"versionCode='(\d+)'");
+                    if (vcMatch.Success)
+                        versionCode = vcMatch.Groups[1].Value;
                 }
                 catch (Exception ex)
                 {
@@ -444,11 +444,11 @@ namespace AndroidSideloader
                 return;
             }
 
-            string aaptExe = Path.Combine(Environment.CurrentDirectory, "platform-tools", "aapt.exe");
+            string aaptExe = DesktopPlatform.AaptPath;
             bool hasAapt = File.Exists(aaptExe);
             if (!hasAapt)
             {
-                _ = Logger.Log("aapt.exe not found, will use basic file info only", LogLevel.WARNING);
+                _ = Logger.Log("aapt not found, will use basic file info only", LogLevel.WARNING);
             }
 
             // Track packages already present (from online metadata) to avoid duplicates
@@ -512,7 +512,7 @@ namespace AndroidSideloader
                     string[] apkFiles;
                     try
                     {
-                        apkFiles = Directory.GetFiles(dir, "*.apk", SearchOption.TopDirectoryOnly);
+                        apkFiles = Sideloader.EnumerateApks(dir).ToArray();
                     }
                     catch
                     {
@@ -657,6 +657,12 @@ namespace AndroidSideloader
         // for large directories with many files (e.g., thumbnails folder with 1000+ images)
         private static void SafeDeleteDirectory(string path)
         {
+            if (!DesktopPlatform.IsWindows)
+            {
+                FallbackDelete(path);
+                return;
+            }
+
             // Avoid exceptions when directory is missing
             if (!Directory.Exists(path))
                 return;

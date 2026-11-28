@@ -141,6 +141,8 @@ public class FastGalleryPanel : Control
     {
         if (_scrollBar == null || !_scrollBar.IsHandleCreated) return;
         int dark = 1;
+        if (!DesktopPlatform.IsWindows) return;
+
         int hr = DwmSetWindowAttribute(_scrollBar.Handle, 20, ref dark, sizeof(int));
         if (hr != 0) DwmSetWindowAttribute(_scrollBar.Handle, 19, ref dark, sizeof(int));
         if (SetWindowTheme(_scrollBar.Handle, "DarkMode_Explorer", null) != 0)

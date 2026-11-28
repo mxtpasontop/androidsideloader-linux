@@ -16,6 +16,18 @@ namespace AndroidSideloader
         [SecurityPermission(SecurityAction.Demand, Flags = SecurityPermissionFlag.ControlAppDomain)]
         private static void Main()
         {
+#if LINUX
+            try
+            {
+                DesktopPlatform.InitializeLinuxDataDirectory();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Rookie could not open its data directory.\n\n{ex.Message}",
+                    "Rookie Sideloader", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+#else
             // Handle corrupted user.config files
             bool configFixed = false;
             Exception configException = null;
@@ -62,8 +74,12 @@ namespace AndroidSideloader
                     MessageBoxIcon.Error);
                 return;
             }
+#endif
 
             settings = SettingsManager.Instance;
+#if LINUX
+            DesktopPlatform.InitializeLinuxCertificateTrust();
+#endif
             AppDomain currentDomain = AppDomain.CurrentDomain;
             currentDomain.UnhandledException += new UnhandledExceptionEventHandler(CrashHandler);
             Application.EnableVisualStyles();

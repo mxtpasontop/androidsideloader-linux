@@ -1,4 +1,5 @@
-﻿using System;
+using AndroidSideloader.Utilities;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -343,7 +344,7 @@ namespace AndroidSideloader
 
             EnableManagedDoubleBuffering();
 
-            if (_listView.IsHandleCreated)
+            if (DesktopPlatform.IsWindows && _listView.IsHandleCreated)
                 AssignHandle(_listView.Handle);
 
             _listView.DrawColumnHeader += DrawColumnHeader;
@@ -455,6 +456,16 @@ namespace AndroidSideloader
 
         private void OnHandleCreated(object sender, EventArgs e)
         {
+            if (DesktopPlatform.IsWindows)
+            {
+                InitializeNativeListView();
+            }
+            InitializeColumnSizing();
+            RecalcMarqueeForSelection();
+        }
+
+        private void InitializeNativeListView()
+        {
             AssignHandle(_listView.Handle);
             ApplyModernScrollbars();
             EnableNativeDoubleBuffering();
@@ -469,15 +480,14 @@ namespace AndroidSideloader
                 ApplyHeaderFont(header);
                 PaintHeaderRightGap(header);
             }));
-
-            InitializeColumnSizing();
-            RecalcMarqueeForSelection();
         }
 
         private void OnHandleDestroyed(object sender, EventArgs e)
         {
             _columnResizeDebounce.Stop();
             _marqueeTimer.Stop();
+            if (!DesktopPlatform.IsWindows) return;
+
             _headerCursor.ReleaseHandle();
             ReleaseHandle();
 

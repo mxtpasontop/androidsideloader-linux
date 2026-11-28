@@ -1,4 +1,5 @@
-﻿using System;
+using AndroidSideloader.Utilities;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -140,8 +141,15 @@ namespace JR.Utils.GUI.Forms
             {
                 if (e.Button == MouseButtons.Left)
                 {
-                    ReleaseCapture();
-                    SendMessage(this.Handle, WM_NCLBUTTONDOWN, (IntPtr)HT_CAPTION, IntPtr.Zero);
+                    if (DesktopPlatform.IsWindows)
+                    {
+                        ReleaseCapture();
+                        SendMessage(this.Handle, WM_NCLBUTTONDOWN, (IntPtr)HT_CAPTION, IntPtr.Zero);
+                    }
+                    else
+                    {
+                        DesktopPlatform.MoveWindow(this, (Control)sender);
+                    }
                 }
             }
 
@@ -800,7 +808,7 @@ namespace JR.Utils.GUI.Forms
                 try
                 {
                     Cursor.Current = Cursors.WaitCursor;
-                    _ = Process.Start(e.LinkText);
+                    DesktopPlatform.Open(e.LinkText);
                 }
                 finally
                 {
@@ -884,7 +892,7 @@ namespace JR.Utils.GUI.Forms
                 }
 
                 // Flash taskbar if application is inactive or minimized
-                if (Form.ActiveForm == null || ownerWasMinimized)
+                if (DesktopPlatform.IsWindows && (Form.ActiveForm == null || ownerWasMinimized))
                 {
                     Form targetForm = ownerForm ?? Application.OpenForms.Cast<Form>().FirstOrDefault(f => f != null && !f.IsDisposed && f != flexibleMessageBoxForm && f.Visible);
                     if (targetForm != null && !targetForm.IsDisposed)

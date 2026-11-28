@@ -15,7 +15,7 @@ namespace AndroidSideloader
             InitializeComponent();
 
             // Use same icon as the executable
-            this.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            this.Icon = Utilities.DesktopPlatform.LoadApplicationIcon();
             this.ShowIcon = true; // Enable icon
         }
 

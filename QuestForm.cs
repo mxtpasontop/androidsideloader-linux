@@ -18,7 +18,7 @@ namespace AndroidSideloader
             InitializeComponent();
 
             // Use same icon as the executable
-            this.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            this.Icon = Utilities.DesktopPlatform.LoadApplicationIcon();
         }
 
         private void btnApplyTempSettings_Click(object sender, EventArgs e)
@@ -100,18 +100,18 @@ namespace AndroidSideloader
 
         private void questPics_Click(object sender, EventArgs e)
         {
-            string path = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+            string path = DesktopPlatform.DesktopDirectory;
 
-            if (!Directory.Exists($"{path}\\Quest Screenshots"))
+            if (!Directory.Exists(Path.Combine(path, "Quest Screenshots")))
             {
-                _ = Directory.CreateDirectory($"{path}\\Quest Screenshots");
+                _ = Directory.CreateDirectory(Path.Combine(path, "Quest Screenshots"));
             }
 
             _ = MessageBox.Show("Please wait until you get the message that the transfer has finished.",
                 "Transfer Starting", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
             Program.form.changeTitle("Pulling files...");
-            _ = ADB.RunAdbCommandToString($"pull \"/sdcard/Oculus/Screenshots\" \"{path}\\Quest Screenshots\"");
+            _ = ADB.RunAdbCommandToString($"pull \"/sdcard/Oculus/Screenshots\" {DesktopPlatform.QuoteArgument(Path.Combine(path, "Quest Screenshots"))}");
 
             if (delsh)
             {
@@ -133,18 +133,18 @@ namespace AndroidSideloader
 
         private void questVids_Click(object sender, EventArgs e)
         {
-            string path = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+            string path = DesktopPlatform.DesktopDirectory;
 
-            if (!Directory.Exists($"{path}\\Quest Recordings"))
+            if (!Directory.Exists(Path.Combine(path, "Quest Recordings")))
             {
-                _ = Directory.CreateDirectory($"{path}\\Quest Recordings");
+                _ = Directory.CreateDirectory(Path.Combine(path, "Quest Recordings"));
             }
 
             _ = MessageBox.Show("Please wait until you get the message that the transfer has finished.",
                 "Transfer Starting", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
             Program.form.changeTitle("Pulling files...");
-            _ = ADB.RunAdbCommandToString($"pull \"/sdcard/Oculus/Videoshots\" \"{path}\\Quest Recordings\"");
+            _ = ADB.RunAdbCommandToString($"pull \"/sdcard/Oculus/Videoshots\" {DesktopPlatform.QuoteArgument(Path.Combine(path, "Quest Recordings"))}");
 
             if (delsh)
             {
